@@ -1,2 +1,2 @@
 # quan
-A functional systems language
+A systems language
