@@ -21,7 +21,6 @@ typedef enum TT {
 } TT;
 
 typedef struct Token {
-    TT type;
     union {
         struct {
             int int_value;
@@ -31,6 +30,8 @@ typedef struct Token {
         };
         struct {
             char* string_value;
+            char* string_og;
+            size_t string_og_len;
         };
         struct {
             char char_value;
@@ -44,11 +45,11 @@ typedef struct Token {
     };
     int line;
     int column;
+    TT type;
 } Token;
 
 typedef struct TokenError {
-    const char* error;
-    int is_fatal;
+    char* error;
 } TokenError;
 
 DA_DECLARE(Token, TokenArray);
@@ -60,5 +61,5 @@ typedef struct TokenizeResult {
 } TokenizeResult;
 
 void print_token(Token t);
-TokenizeResult tokenize(char* string);
+TokenizeResult tokenize(char* file_path, char* string);
 TokenizeResult tokenize_file(char* file_path);
