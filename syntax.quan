@@ -1,5 +1,5 @@
 #{import "std.quan"}
 
 void main() {
-    std::println("Hello, \tworld!");
+    std::println("Hello, world!");
 }

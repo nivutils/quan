@@ -58,6 +58,9 @@ void print_token(Token t) {
 
     if (t.type == TT_STRING)
         printf("(str, \"%.*s\", %d:%d)\n", (int)t.string_og_len, t.string_og, t.line, t.column);
+
+    if (t.type == TT_INT)
+        printf("(int, %d, %i:%i)\n", t.int_value, t.line, t.column);
 }
 
 int advance(char* string, size_t* i, size_t len, int* line, int* column) {
@@ -74,14 +77,14 @@ int advance(char* string, size_t* i, size_t len, int* line, int* column) {
     return 1;
 }
 
-char hex_to_byte(char c1, char c2) {
+unsigned char hex_to_byte(char c1, char c2) {
     char higher = toupper(c1);
     char lower  = toupper(c2);
 
     higher = higher <= '9' ? higher - '0' : higher - 'A' + 10;
     lower  = lower  <= '9' ? lower  - '0' : lower  - 'A' + 10;
 
-    char value = (higher << 4) + lower;
+    unsigned char value = (higher << 4) + lower;
     return value;
 }
 
@@ -99,7 +102,7 @@ int validate_escaped_string(
         if (esc) {
             if (string[*i] == 'x') {
                 (*out_len)++;
-                if (!advance(string, i, length, line, column) || !is_char_eitherof("0123456789abcdefABCDEF", string[*i])) {
+                if (!advance(string, i, length, line, column) || !isxdigit(string[*i])) {
                     TokenError e;
                     if (!asprintf(&e.error, 
                         "(Error in %s at %d:%d) invalid string escape sequence usage, expected '\\xHH' but got '\\x'.\n",
@@ -291,6 +294,177 @@ TokenizeResult tokenize(char* file_path, char* string) {
 
             if (!TokenArray_append(&result.tokens, t)) 
                 ramdie();
+        }
+        else if (isdigit(string[i]) || string[i] == '.') {
+            char next = string[i + 1];
+
+            if (string[i] == '0') {
+                if (next && next == '.') {
+                    // 0.DDDD...
+                }
+                else if (next && next == 'x') {
+                    // 0xHHHH...
+
+                    Token t;
+                    t.type = TT_INT;
+                    t.line = line;
+                    t.column = column;
+                    t.int_value = 0;
+
+                    advance(string, &i, length, &line, &column);
+                    advance(string, &i, length, &line, &column);
+                    if (!isxdigit(string[i])) {
+                        TokenError e;
+                        if (!asprintf(&e.error, 
+                            "(Error in %s at %d:%d) hex int expected to match pattern '0x[0-9A-Fa-f]+' but got '0x'.\n",
+                            file_path, t.line, t.column)) 
+                            ramdie();
+
+                        if (!TokenErrorArray_append(&result.errors, e))
+                            ramdie();
+                    }
+
+                    char* start = string + i;
+
+                    int len = 0;
+
+                    do {
+                        len++;
+                    } while (string[i + 1] && 
+                            (isxdigit(string[i + 1])) &&
+                            (advance(string, &i, length, &line, &column)));
+
+                    if (!len) {
+                        TokenError e;
+                        if (!asprintf(&e.error, 
+                            "(Error in %s at %d:%d) hex int expected to match pattern '0x[0-9A-Fa-f]+' but got '0x'.\n",
+                            file_path, t.line, t.column)) 
+                            ramdie();
+
+                        if (!TokenErrorArray_append(&result.errors, e))
+                            ramdie();
+                    }
+
+                    if (len > sizeof(t.int_value) * 2) {
+                        TokenError e;
+                        if (!asprintf(&e.error, 
+                            "(Error in %s at %d:%d) inner compiler error: int to small to hold token value '0x%.*s'.\n",
+                            file_path, t.line, t.column, len, start)) 
+                            ramdie();
+
+                        if (!TokenErrorArray_append(&result.errors, e))
+                            ramdie();
+                    }
+
+                    for (int j = 0; j < len; j++) {
+                        unsigned char byte;
+
+                        if (j + 1 < len) {
+                            if (j == 0 && (len % 2 != 0)) {
+                                byte = hex_to_byte('0', start[j]);
+                            } else {
+                                byte = hex_to_byte(start[j], start[j + 1]);
+                                j++;                                
+                            }
+                        } else {
+                            byte = hex_to_byte('0', start[j]);
+                        }
+                        
+                        t.int_value = (t.int_value << 8) + byte;
+                    }
+
+                    if (!TokenArray_append(&result.tokens, t)) 
+                        ramdie();
+                }
+                else if (next && next == 'b') {
+                    // 0bBBBB...
+                } 
+                else if (next >= '0' && next <= '7') {
+                    // 0OOOO...
+
+                    Token t;
+                    t.type = TT_INT;
+                    t.line = line;
+                    t.column = column;
+                    t.int_value = 0;
+
+                    advance(string, &i, length, &line, &column);
+                    if (!(next >= '0' && next <= '7')) {
+                        TokenError e;
+                        if (!asprintf(&e.error, 
+                            "(Error in %s at %d:%d) octal int expected to match pattern '0[0-7]+' but got '0'.\n",
+                            file_path, t.line, t.column)) 
+                            ramdie();
+
+                        if (!TokenErrorArray_append(&result.errors, e))
+                            ramdie();
+                    }
+
+                    char* start = string + i;
+
+                    int len = 0;
+
+                    do {
+                        len++;
+                    } while (string[i + 1] && 
+                            (string[i + 1] >= '0' && string[i + 1] <= '7') &&
+                            (advance(string, &i, length, &line, &column)));
+
+                    if (!len) {
+                        TokenError e;
+                        if (!asprintf(&e.error, 
+                            "(Error in %s at %d:%d) octal int expected to match pattern '0[0-7]+' but got '0'.\n",
+                            file_path, t.line, t.column)) 
+                            ramdie();
+
+                        if (!TokenErrorArray_append(&result.errors, e))
+                            ramdie();
+                    }
+
+                    if (len > sizeof(t.int_value) * 4) {
+                        TokenError e;
+                        if (!asprintf(&e.error, 
+                            "(Error in %s at %d:%d) inner compiler error: int to small to hold token value '0%.*s'.\n",
+                            file_path, t.line, t.column, len, start)) 
+                            ramdie();
+
+                        if (!TokenErrorArray_append(&result.errors, e))
+                            ramdie();
+                    }
+
+                    for (int j = 0; j < len; j++) {
+                        t.int_value = (t.int_value << 3) + (start[j] - '0');
+                    }
+
+                    if (!TokenArray_append(&result.tokens, t)) 
+                        ramdie();
+                }
+                else {
+                    // 0
+                    Token t;
+                    t.type = TT_INT;
+                    t.line = line;
+                    t.column = column;
+                    t.int_value = 0;
+
+                    if (!TokenArray_append(&result.tokens, t)) 
+                        ramdie();
+                }
+            }
+            else if (isdigit(string[i])) {
+
+            }
+            else if (string[i] == '.') {
+                if (next && next == '.') {
+                    // .. operator
+                }
+                else if (next && isdigit(next)) {
+                    // .DD..f?
+                }
+                else {
+                    // . operator
+                }
+            }
         }
     } while (advance(string, &i, length, &line, &column));
 
