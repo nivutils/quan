@@ -265,7 +265,8 @@ TokenizeResult tokenize(char* file_path, char* string) {
             size_t len = 1;
             char* start = string + i;
 
-            if (advance(string, &i, length, &line, &column))
+            if ((string[i + 1] && (isalpha(string[i + 1]) || string[i + 1] == '_' || isdigit(string[i + 1]))) &&
+                advance(string, &i, length, &line, &column))
                 while (isalpha(string[i]) || string[i] == '_' || isdigit(string[i])) {
                     len++;
                     if (string[i + 1] && (isalpha(string[i + 1]) || string[i + 1] == '_' || isdigit(string[i + 1])))
