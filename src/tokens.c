@@ -124,7 +124,7 @@ int validate_escaped_string(
                     continue;
                 }
 
-                (*out_len)++;
+                (*out_svlen)++;
             }
 
             else if (is_char_eitherof("abfnrtv'\"\\?e", string[*i]))
