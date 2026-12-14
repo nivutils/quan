@@ -32,7 +32,7 @@ int name##_append(name* da, T val) { \
         return 1; \
     } else { \
         size_t new_capacity = da->capacity * 2; \
-        T* new = (T*)realloc(da->data, new_capacity); \
+        T* new = (T*)realloc(da->data, new_capacity * sizeof(T)); \
         if (!new) \
             return 0; \
         \

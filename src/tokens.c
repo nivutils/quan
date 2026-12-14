@@ -144,7 +144,7 @@ TokenizeResult tokenize(char* file_path, char* string) {
                             TokenError e;
                             if (!asprintf(&e.error, 
                                 "(Error in %s at %d:%d) invalid string escape sequence usage, expected '\\xHH' but got '\\x'.\n",
-                                file_path, line, column, string[i]))
+                                file_path, line, column))
                                 ramdie();
 
                             TokenErrorArray_append(&result.errors, e);
@@ -156,7 +156,7 @@ TokenizeResult tokenize(char* file_path, char* string) {
                             TokenError e;
                             if (!asprintf(&e.error, 
                                 "(Error in %s at %d:%d) invalid string escape sequence usage, expected '\\xHH' but got '\\xH'.\n",
-                                file_path, line, column, string[i]))
+                                file_path, line, column))
                                 ramdie();
 
                             TokenErrorArray_append(&result.errors, e);
@@ -235,7 +235,7 @@ TokenizeResult tokenize(char* file_path, char* string) {
                         higher = higher <= '9' ? higher - '0' : higher - 'A' + 10;
                         lower  = lower  <= '9' ? lower  - '0' : lower  - 'A' + 10;
 
-                        char value = (higher << 8) + lower;
+                        char value = (higher << 4) + lower;
 
                         t.string_value[k++] = value;
                     } 
@@ -266,7 +266,7 @@ TokenizeResult tokenize(char* file_path, char* string) {
             char* start = string + i;
 
             while (advance(string, &i, length, &line, &column) &&
-                  (isalpha(string[i]) || string[i] == '_')) {
+                  (isalpha(string[i]) || string[i] == '_' || isdigit(string[i]))) {
                 len++;
             }
 
