@@ -26,39 +26,38 @@ int is_char_eitherof(char* haystack, char needle) {
 }
 
 void print_token(Token t) {
-    if (t.type == TT_IDENT) {
+    if (t.type == TT_IDENT)
         printf("(id, %s, %i:%i)\n", t.ident_value, t.line, t.column);
-    } 
-    if (t.type == TT_CHAR) {
+
+    if (t.type == TT_CHAR)
         printf("(char, '%c', %i:%i)\n", t.char_value, t.line, t.column);
-    }
-    if (t.type == TT_HASHTAG) {
+
+    if (t.type == TT_HASHTAG)
         printf("(#, %i:%i)\n", t.line, t.column);
-    }
-    if (t.type == TT_LPAREN) {
+
+    if (t.type == TT_LPAREN)
         printf("((, %i:%i)\n", t.line, t.column);
-    }
-    if (t.type == TT_RPAREN) {
+
+    if (t.type == TT_RPAREN)
         printf("(), %i:%i)\n", t.line, t.column);
-    }
-    if (t.type == TT_LBRACKET) {
+
+    if (t.type == TT_LBRACKET)
         printf("([, %i:%i)\n", t.line, t.column);
-    }
-    if (t.type == TT_RBRACKET) {
+
+    if (t.type == TT_RBRACKET)
         printf("(], %i:%i)\n", t.line, t.column);
-    }
-    if (t.type == TT_LCURLY) {
+
+    if (t.type == TT_LCURLY)
         printf("({, %i:%i)\n", t.line, t.column);
-    }
-    if (t.type == TT_RCURLY) {
+
+    if (t.type == TT_RCURLY)
         printf("(}, %i:%i)\n", t.line, t.column);
-    }
-    if (t.type == TT_QUESTION) {
+
+    if (t.type == TT_QUESTION)
         printf("(?, %i:%i)\n", t.line, t.column);
-    }
-    if (t.type == TT_STRING) {
+
+    if (t.type == TT_STRING)
         printf("(str, \"%.*s\", %d:%d)\n", (int)t.string_og_len, t.string_og, t.line, t.column);
-    }
 }
 
 int advance(char* string, size_t* i, size_t len, int* line, int* column) {
@@ -73,6 +72,136 @@ int advance(char* string, size_t* i, size_t len, int* line, int* column) {
 
     *i = *i + 1;
     return 1;
+}
+
+char hex_to_byte(char c1, char c2) {
+    char higher = toupper(c1);
+    char lower  = toupper(c2);
+
+    higher = higher <= '9' ? higher - '0' : higher - 'A' + 10;
+    lower  = lower  <= '9' ? lower  - '0' : lower  - 'A' + 10;
+
+    char value = (higher << 4) + lower;
+    return value;
+}
+
+int validate_escaped_string(
+    char* file_path, char* string, size_t* i, size_t length, int* line, int* column,
+    TokenErrorArray* errors,
+    size_t* out_svlen, size_t* out_len
+) {
+    int esc = 0;
+    int valid = 0;
+
+    while (advance(string, i, length, line, column)) {
+        (*out_svlen)++;
+                
+        if (esc) {
+            if (string[*i] == 'x') {
+                (*out_len)++;
+                if (!advance(string, i, length, line, column) || !is_char_eitherof("0123456789abcdefABCDEF", string[*i])) {
+                    TokenError e;
+                    if (!asprintf(&e.error, 
+                        "(Error in %s at %d:%d) invalid string escape sequence usage, expected '\\xHH' but got '\\x'.\n",
+                        file_path, *line, *column))
+                        ramdie();
+
+                    TokenErrorArray_append(errors, e);
+                    esc = 0;
+                    continue;
+                }
+
+                (*out_svlen)++;
+                if (!advance(string, i, length, line, column) || !is_char_eitherof("0123456789abcdefABCDEF", string[*i])) {
+                    TokenError e;
+                    if (!asprintf(&e.error, 
+                        "(Error in %s at %d:%d) invalid string escape sequence usage, expected '\\xHH' but got '\\xH'.\n",
+                        file_path, *line, *column))
+                        ramdie();
+
+                    TokenErrorArray_append(errors, e);
+                    esc = 0;
+                    continue;
+                }
+
+                (*out_len)++;
+            }
+
+            else if (is_char_eitherof("abfnrtv'\"\\?e", string[*i]))
+                (*out_len)++;
+
+            else {
+                TokenError e;
+                if (!asprintf(&e.error, 
+                    "(Error in %s at %d:%d) invalid string escape sequence '\\%c'.\n",
+                    file_path, *line, *column, string[*i]))
+                    ramdie();
+
+                TokenErrorArray_append(errors, e);
+            }
+
+            esc = 0;
+        } else {
+            if (string[*i] == '\\')
+                esc = 1;
+            else if (string[*i] == '"') {
+                valid = 1;
+                (*out_svlen)--;
+                break;
+            }
+            else
+                (*out_len)++;
+        }
+    }
+
+    return valid;
+}
+
+char* allocate_escaped_string(char* string, char* start, size_t i, size_t len) {
+    char* result;
+    
+    if (!(result = (char*)malloc(len + 1)))
+        ramdie();
+
+    int esc = 0;
+    size_t k = 0;
+
+    for (size_t j = 1; start + j < string + i; j++) {
+        if (esc) {
+            #define set(c1) result[k++] = c1
+            #define match(c1, c2) (start[j] == c1) set(c2)
+
+            if (start[j] == 'x') {
+                j++;
+                result[k++] = hex_to_byte(start[j++], start[j]);
+            } 
+            else if match('a', '\a');
+            else if match('b', '\b');
+            else if match('f', '\f');
+            else if match('n', '\n');
+            else if match('r', '\r');
+            else if match('t', '\t');
+            else if match('\'', '\'');
+            else if match('"', '"');
+            else if match('\\', '\\');
+            else if match('?', '?');
+            else if match('e', '\033');
+            else set(start[j]);
+
+            #undef match
+            #undef set
+
+            esc = 0;
+        } else {
+            if (start[j] == '\\')
+                esc = 1;
+            else
+                result[k++] = start[j];
+        }
+    }
+
+    result[len] = 0;
+    return result;
 }
 
 TokenizeResult tokenize(char* file_path, char* string) {
@@ -95,100 +224,36 @@ TokenizeResult tokenize(char* file_path, char* string) {
             t.line = line;
             t.column = column;
 
-            if (string[i] == '#') 
-                t.type = TT_HASHTAG;
-            if (string[i] == '(') 
-                t.type = TT_LPAREN;
-            if (string[i] == ')') 
-                t.type = TT_RPAREN;
-            if (string[i] == '{') 
-                t.type = TT_LCURLY;
-            if (string[i] == '}') 
-                t.type = TT_RCURLY;
-            if (string[i] == '[') 
-                t.type = TT_LBRACKET;
-            if (string[i] == ']') 
-                t.type = TT_RBRACKET;
-            if (string[i] == '?') 
-                t.type = TT_QUESTION;
+            #define match(c, _t) if (string[i] == c) t.type = _t
+
+            match('#', TT_HASHTAG);
+            match('(', TT_LPAREN);
+            match(')', TT_RPAREN);
+            match('{', TT_LCURLY);
+            match('}', TT_RCURLY);
+            match('[', TT_LBRACKET);
+            match(']', TT_RBRACKET);
+            match('?', TT_QUESTION);
+
+            #undef match
 
             if (!TokenArray_append(&result.tokens, t)) 
                 ramdie();
         }
         else if (string[i] == '"') {
+            size_t len = 0;
+            char* start = string + i;
+
             Token t;
             t.type = TT_STRING;
             t.line = line;
             t.column = column;
             t.string_value = 0;
-
-            size_t len = 0;
-            char* start = string + i;
-
             t.string_og = start + 1;
             t.string_og_len = 0;
 
-            int esc = 0;
-            int valid = 0;
 
-            while (advance(string, &i, length, &line, &column)) {
-                t.string_og_len++;
-                
-                if (esc) {
-                    // todo: add handling
-                    if (is_char_eitherof("abfnrtv'\"\\?e", string[i]))
-                        len++;
-                    else if (string[i] == 'x') {
-                        len++;
-                        if (!advance(string, &i, length, &line, &column) || !is_char_eitherof("0123456789abcdefABCDEF", string[i])) {
-                            TokenError e;
-                            if (!asprintf(&e.error, 
-                                "(Error in %s at %d:%d) invalid string escape sequence usage, expected '\\xHH' but got '\\x'.\n",
-                                file_path, line, column))
-                                ramdie();
-
-                            TokenErrorArray_append(&result.errors, e);
-                            esc = 0;
-                            continue;
-                        }
-                        t.string_og_len++;
-                        if (!advance(string, &i, length, &line, &column) || !is_char_eitherof("0123456789abcdefABCDEF", string[i])) {
-                            TokenError e;
-                            if (!asprintf(&e.error, 
-                                "(Error in %s at %d:%d) invalid string escape sequence usage, expected '\\xHH' but got '\\xH'.\n",
-                                file_path, line, column))
-                                ramdie();
-
-                            TokenErrorArray_append(&result.errors, e);
-                            esc = 0;
-                            continue;
-                        }
-                        t.string_og_len++;
-                    }
-                    else {
-                        TokenError e;
-                        if (!asprintf(&e.error, 
-                            "(Error in %s at %d:%d) invalid string escape sequence '\\%c'.\n",
-                            file_path, line, column, string[i]))
-                            ramdie();
-
-                        TokenErrorArray_append(&result.errors, e);
-                    }
-                    esc = 0;
-                } else {
-                    if (string[i] == '\\')
-                        esc = 1;
-                    else if (string[i] == '"') {
-                        valid = 1;
-                        t.string_og_len--;
-                        break;
-                    }
-                    else
-                        len++;
-                }
-            }
-
-            if (!valid) {
+            if (!validate_escaped_string(file_path, string, &i, length, &line, &column, &result.errors, &t.string_og_len, &len)) {
                 TokenError e;
                 if (!asprintf(&e.error, 
                     "(Error in %s at %d:%d) string began at %d:%d was not closed.\n",
@@ -199,58 +264,7 @@ TokenizeResult tokenize(char* file_path, char* string) {
                 return result;
             }
 
-            if (!(t.string_value = (char*)malloc(len + 1)))
-                ramdie();
-
-            size_t k = 0;
-            for (size_t j = 1; start + j < string + i; j++) {
-                if (esc) {
-                    if (start[j] == 'a')
-                        t.string_value[k++] = '\a';
-                    else if (start[j] == 'b')
-                        t.string_value[k++] = '\b';
-                    else if (start[j] == 'f')
-                        t.string_value[k++] = '\f';
-                    else if (start[j] == 'n')
-                        t.string_value[k++] = '\n';
-                    else if (start[j] == 'r')
-                        t.string_value[k++] = '\r';
-                    else if (start[j] == 't')
-                        t.string_value[k++] = '\t';
-                    else if (start[j] == '\'')
-                        t.string_value[k++] = '\'';
-                    else if (start[j] == '"')
-                        t.string_value[k++] = '"';
-                    else if (start[j] == '\\')
-                        t.string_value[k++] = '\\';
-                    else if (start[j] == '?')
-                        t.string_value[k++] = '?';
-                    else if (start[j] == 'e')
-                        t.string_value[k++] = '\033';
-                    else if (start[j] == 'x') {
-                        j++;
-                        char higher = toupper(start[j++]);
-                        char lower  = toupper(start[j]);
-
-                        higher = higher <= '9' ? higher - '0' : higher - 'A' + 10;
-                        lower  = lower  <= '9' ? lower  - '0' : lower  - 'A' + 10;
-
-                        char value = (higher << 4) + lower;
-
-                        t.string_value[k++] = value;
-                    } 
-                    else
-                        t.string_value[k++] = start[j];
-                    esc = 0;
-                } else {
-                    if (start[j] == '\\')
-                        esc = 1;
-                    else
-                        t.string_value[k++] = start[j];
-                }
-            }
-
-            t.string_value[len] = 0;
+            t.string_value = allocate_escaped_string(string, start, i, len);
 
             if (!TokenArray_append(&result.tokens, t)) 
                 ramdie();
