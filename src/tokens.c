@@ -265,10 +265,14 @@ TokenizeResult tokenize(char* file_path, char* string) {
             size_t len = 1;
             char* start = string + i;
 
-            while (advance(string, &i, length, &line, &column) &&
-                  (isalpha(string[i]) || string[i] == '_' || isdigit(string[i]))) {
-                len++;
-            }
+            if (advance(string, &i, length, &line, &column))
+                while (isalpha(string[i]) || string[i] == '_' || isdigit(string[i])) {
+                    len++;
+                    if (string[i + 1] && (isalpha(string[i + 1]) || string[i + 1] == '_' || isdigit(string[i + 1])))
+                        advance(string, &i, length, &line, &column);
+                    else 
+                        break;
+                }
 
             t.ident_value = (char*)malloc(len + 1);
             memcpy(t.ident_value, start, len);
